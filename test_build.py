@@ -71,7 +71,7 @@ class SiteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             build_site(output)
-            pages = {('/' if key == 'home' else f'/{key}/'): key for key, *_ in PAGES}
+            pages = {page['path']: page['key'] for page in PAGES}
             parsed = {}
             for route in pages:
                 target = output / route.lstrip('/') / 'index.html'
@@ -102,3 +102,74 @@ class SiteTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class SeoTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.output = Path(self.directory.name)
+        build_site(self.output)
+        self.addCleanup(self.directory.cleanup)
+
+    def page_html(self, path):
+        return (self.output / path.lstrip('/') / 'index.html').read_text()
+
+    def test_indexable_pages_have_unique_titles_descriptions_and_canonicals(self):
+        titles, descriptions, canonicals = [], [], []
+        for page in PAGES:
+            html = self.page_html(page['path'])
+            self.assertIn('<html lang="en">', html)
+            self.assertEqual(html.count('<h1'), 1)
+            self.assertNotIn('noindex', html.lower())
+            self.assertIn(f'<title>{page["title"].replace("&", "&amp;")}</title>', html)
+            self.assertLessEqual(len(page['title']), 60)
+            self.assertGreaterEqual(len(page['description']), 120)
+            self.assertLessEqual(len(page['description']), 160)
+            self.assertIn(f'content="{page["description"].replace("&", "&amp;")}"', html)
+            url = f'https://dontasktalia.com{page["path"]}'
+            self.assertIn(f'<link rel="canonical" href="{url}">', html)
+            self.assertIn(f'<meta property="og:url" content="{url}">', html)
+            self.assertIn('https://dontasktalia.com/assets/og.jpg', html)
+            self.assertIn('<meta name="twitter:card" content="summary_large_image">', html)
+            self.assertIn('application/ld+json', html)
+            titles.append(page['title'])
+            descriptions.append(page['description'])
+            canonicals.append(url)
+        self.assertEqual(len(titles), len(set(titles)))
+        self.assertEqual(len(descriptions), len(set(descriptions)))
+        self.assertEqual(len(canonicals), len(set(canonicals)))
+
+    def test_structured_data_matches_the_page(self):
+        import json
+        import re
+        home = re.search(r'<script type="application/ld\+json">(.*?)</script>', self.page_html('/'), re.S).group(1)
+        data = json.loads(home)
+        types = {item['@type'] for item in data['@graph']}
+        self.assertIn('WebSite', types)
+        journal = re.search(r'<script type="application/ld\+json">(.*?)</script>', self.page_html('/journal/'), re.S).group(1)
+        journal_data = json.loads(journal)
+        types = {item['@type'] for item in journal_data['@graph']}
+        self.assertIn('Blog', types)
+        book = re.search(r'<script type="application/ld\+json">(.*?)</script>', self.page_html('/book/'), re.S).group(1)
+        book_data = json.loads(book)
+        dumped = json.dumps(book_data)
+        self.assertIn('Belief and Love', dumped)
+        self.assertIn('https://beliefandlove.com/', dumped)
+        self.assertIn('Cian Didymos', dumped)
+        self.assertIn('https://ciandidymos.com/', dumped)
+
+    def test_robots_sitemap_404_and_indexnow_key(self):
+        robots = (self.output / 'robots.txt').read_text()
+        self.assertIn('User-agent: *', robots)
+        self.assertIn('Allow: /', robots)
+        self.assertIn('Sitemap: https://dontasktalia.com/sitemap.xml', robots)
+        sitemap = (self.output / 'sitemap.xml').read_text()
+        self.assertNotIn('/404', sitemap)
+        for page in PAGES:
+            self.assertIn(f'<loc>https://dontasktalia.com{page["path"]}</loc>', sitemap)
+            self.assertRegex(sitemap, r'<lastmod>\d{4}-\d{2}-\d{2}</lastmod>')
+        key = self.output / '26f1b8c3c7dc4bc6b4676b8362008bba.txt'
+        self.assertEqual(key.read_text().strip(), '26f1b8c3c7dc4bc6b4676b8362008bba')
+        not_found = (self.output / '404.html').read_text()
+        self.assertIn('noindex', not_found)
+        self.assertIn('<html lang="en">', not_found)
+        self.assertEqual(not_found.count('<h1'), 1)
