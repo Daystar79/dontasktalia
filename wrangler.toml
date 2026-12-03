@@ -5,3 +5,8 @@
 name = "dontasktalia"
 compatibility_date = "2026-11-27"
 pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "ASK_DB"
+database_name = "dontasktalia-ask"
+database_id = "23568c0b-dcfd-43f7-9da4-c319cb554de5"

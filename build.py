@@ -58,6 +58,44 @@ def render_advice(items):
     return options, '\n'.join(lines)
 
 
+def render_ask_form(advice_options, site_key):
+    if not site_key:
+        return '<p>The mailbox is closed for now.</p>'
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', site_key):
+        raise ValueError('Ask Talia needs a valid Turnstile site key.')
+    return f'''<form class="ask-form" action="/api/ask" method="post" aria-describedby="ask-privacy">
+  <label for="ask-question">Question (up to 500 characters)</label>
+  <textarea id="ask-question" name="question" required maxlength="500" rows="5"></textarea>
+  <label for="ask-topic">Topic</label>
+  <select id="ask-topic" name="topic" required>
+    <option value="">Choose a topic</option>{advice_options}<option>Something else</option>
+  </select>
+  <label for="ask-name">Name or handle (optional)</label>
+  <input id="ask-name" name="name" maxlength="60" autocomplete="nickname">
+  <div hidden><label for="ask-website">Leave this blank</label><input id="ask-website" name="website" tabindex="-1" autocomplete="off"></div>
+  <p id="ask-privacy">By sending this, you agree that an approved answer may appear here with your question and any name you provide. Leave the name blank to stay anonymous. We use Cloudflare Turnstile and a daily IP-derived identifier to limit spam.</p>
+  <div class="cf-turnstile" data-sitekey="{site_key}" data-action="ask_talia" data-size="compact"></div>
+  <noscript><p>Enable JavaScript to complete the spam check and send a question.</p></noscript>
+  <button type="submit" class="btn">Send question</button>
+</form>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>'''
+
+
+def render_ask_pairs(pairs):
+    if not pairs:
+        return '<p>No answered questions have been published yet.</p>'
+    articles = []
+    for pair in pairs:
+        approved_date = date.fromisoformat(pair['date'])
+        byline = f' · {escape(pair["name"])}' if pair['name'] else ''
+        articles.append(f'''<article class="ask-pair">
+  <h3>{escape(pair['question'])}</h3>
+  <p class="caption"><time datetime="{approved_date.isoformat()}">{approved_date:%B %d, %Y}</time>{byline}</p>
+  <p>{escape(pair['answer'])}</p>
+</article>''')
+    return '\n'.join(articles)
+
+
 def render_journal(entries):
     published = []
     slugs = set()
@@ -229,6 +267,17 @@ PAGES = [
         'sources': ['templates/bad-advice.html', 'templates/layout.html', 'content/advice.json', 'build.py'],
     },
     {
+        'key': 'ask',
+        'label': 'Ask Talia',
+        'path': '/ask/',
+        'title': 'Ask Talia — Questions and Answers',
+        'description': 'Send a question to Talia, a fictional, synthetic character, and read selected questions and answers from her notebook after human review.',
+        'changefreq': 'weekly',
+        'priority': '0.8',
+        'sources': ['templates/ask.html', 'templates/layout.html', 'content/ask-pairs.json',
+                    'content/ask-settings.json', 'build.py'],
+    },
+    {
         'key': 'journal',
         'label': 'Journal',
         'path': '/journal/',
@@ -324,6 +373,11 @@ def build_site(output):
         if page['key'] == 'bad-advice':
             content = replace_block(content, 'ADVICE_TOPICS', options)
             content = replace_block(content, 'ADVICE', advice)
+        elif page['key'] == 'ask':
+            settings = json.loads((ROOT / 'content/ask-settings.json').read_text())
+            pairs = json.loads((ROOT / 'content/ask-pairs.json').read_text())
+            content = replace_block(content, 'ASK_FORM', render_ask_form(options, settings['turnstile_site_key']))
+            content = replace_block(content, 'ASK_PAIRS', render_ask_pairs(pairs))
         elif page['key'] == 'journal':
             content = replace_block(content, 'JOURNAL', journal)
         if page['key'] != 'home':
@@ -346,7 +400,7 @@ def build_site(output):
         destination = output if page['key'] == 'home' else output / page['key']
         destination.mkdir(exist_ok=True)
         (destination / 'index.html').write_text(html)
-    for name in ['404.html', 'style.css', 'script.js', 'favicon.svg', '_headers', 'robots.txt', 'humans.txt',
+    for name in ['404.html', 'style.css', 'script.js', 'favicon.svg', '_headers', '_routes.json', 'robots.txt', 'humans.txt',
                  f'{INDEXNOW_KEY}.txt']:
         shutil.copy2(ROOT / name, output / name)
     shutil.copytree(ROOT / 'assets', output / 'assets', dirs_exist_ok=True)
@@ -355,7 +409,7 @@ def build_site(output):
 
 def main():
     build_site(ROOT / 'public')
-    print('Prepared eight pages in public/ for static hosting.')
+    print(f'Prepared {len(PAGES)} pages in public/ for static hosting.')
 
 
 if __name__ == '__main__':
