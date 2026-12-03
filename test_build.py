@@ -4,7 +4,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from build import PAGES, build_site, render_advice, render_journal, replace_block
+from build import PAGES, ask_topics, build_site, render_advice, render_journal, replace_block, write_function_topics
 
 
 class ContentTests(unittest.TestCase):
@@ -83,6 +83,18 @@ class AskTests(unittest.TestCase):
         self.assertIn('action="/api/ask"', render_ask_form('', 'public_key'))
         with self.assertRaises(ValueError):
             render_ask_form('', '" invalid')
+
+    def test_function_topics_match_advice(self):
+        import json
+        items = json.loads((Path(__file__).resolve().parent / 'content/advice.json').read_text())
+        expected = ask_topics(items)
+        options, _ = render_advice(items)
+        self.assertEqual(expected[-1], 'Something else')
+        self.assertEqual(options.count('<option'), len(expected) - 1)
+        write_function_topics(items)
+        module = (Path(__file__).resolve().parent / 'functions/_lib/topics.js').read_text()
+        start = module.index('[')
+        self.assertEqual(json.loads(module[start:module.rindex(']') + 1]), expected)
 
 
 class ParsedPage(HTMLParser):

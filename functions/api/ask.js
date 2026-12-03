@@ -1,6 +1,6 @@
-import advice from '../../content/advice.json' with { type: 'json' };
+import { topics } from '../_lib/topics.js';
 
-const topics = new Set([...advice.map(item => item.topic.trim()), 'Something else']);
+const allowedTopics = new Set(topics);
 const maxBodyBytes = 16 * 1024;
 
 function reply(status, heading, detail) {
@@ -93,7 +93,7 @@ export async function onRequest({ request, env }) {
     const topic = form.get('topic');
     const name = form.get('name')?.trim() || null;
     const token = form.get('cf-turnstile-response');
-    if (!question || question.length > 500 || !topics.has(topic) || name?.length > 60) {
+    if (!question || question.length > 500 || !allowedTopics.has(topic) || name?.length > 60) {
       return reply(400, 'Check your question.', 'Choose a topic, use 500 characters or fewer for the question, and keep any name to 60 characters.');
     }
     if (!token || token.length > 2048) {
