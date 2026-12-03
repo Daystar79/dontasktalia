@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const pages = ['home', 'bad-advice', 'journal', 'about', 'contact-sheet', 'taste', 'letters', 'book'];
+const pages = ['home', 'bad-advice', 'ask', 'journal', 'about', 'contact-sheet', 'taste', 'letters', 'book'];
 const advice = JSON.parse(fs.readFileSync('content/advice.json', 'utf8'));
 for (const page of pages) {
   const elements = new Map();
@@ -83,4 +83,4 @@ for (const page of pages) {
     }
   }
 }
-console.log('Shared navigation, themes, bookmarks, photos, and advice passed across eight pages.');
+console.log('Shared navigation, themes, bookmarks, photos, and advice passed across all pages.');

@@ -46,6 +46,45 @@ class ContentTests(unittest.TestCase):
             replace_block('', 'JOURNAL', 'new')
 
 
+class AskTests(unittest.TestCase):
+    def test_export_requires_an_approved_answer_and_omits_private_fields(self):
+        import sqlite3
+        from scripts.export_ask import QUERY, ROOT
+        from build import render_ask_pairs
+
+        with sqlite3.connect(':memory:') as db:
+            db.row_factory = sqlite3.Row
+            db.executescript((ROOT / 'migrations/0001_ask_talia.sql').read_text())
+            for question in ('pending', 'awaiting approval', '<approved question>', 'declined'):
+                db.execute(
+                    "INSERT INTO questions (created_at, topic, question, ip_hash) VALUES (?, ?, ?, ?)",
+                    ('2026-12-02T12:00:00.000Z', 'Work', question, 'private hash'),
+                )
+            db.execute(
+                """UPDATE questions SET status = 'answered', answer = 'A & B', answered_at = '2026-12-02'
+                   WHERE id IN (2, 3)"""
+            )
+            db.execute("UPDATE questions SET status = 'declined' WHERE id = 4")
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE questions SET approved_at = '2026-12-02', approved_by = 'Rob' WHERE id = 1")
+            db.execute("UPDATE questions SET approved_at = '2026-12-02', approved_by = 'Rob' WHERE id = 3")
+            pairs = [dict(row) for row in db.execute(QUERY)]
+        self.assertEqual(pairs, [{
+            'question': '<approved question>', 'answer': 'A & B', 'name': None, 'date': '2026-12-02',
+        }])
+        html = render_ask_pairs(pairs)
+        self.assertIn('&lt;approved question&gt;', html)
+        self.assertIn('A &amp; B', html)
+
+    def test_form_requires_a_configured_site_key(self):
+        from build import render_ask_form
+
+        self.assertNotIn('<form', render_ask_form('', ''))
+        self.assertIn('action="/api/ask"', render_ask_form('', 'public_key'))
+        with self.assertRaises(ValueError):
+            render_ask_form('', '" invalid')
+
+
 class ParsedPage(HTMLParser):
     def __init__(self, html):
         super().__init__()
